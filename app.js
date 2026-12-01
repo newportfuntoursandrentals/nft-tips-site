@@ -35,7 +35,7 @@
   function save() {
     settings.office = $("office").value; settings.fallback = $("fallback").value;
     settings.five = $("five").value; settings.dockRoles = $("dockRoles").value;
-    settings.commNo = $("commNo").value; settings.commRemote = $("commRemote").value; settings.vquipFee = $("vquipFee").value; settings.taxPct = $("taxPct").value; settings.captainFee = $("captainFee").value; settings.captainUnit = $("captainUnit").value;
+    settings.commNo = $("commNo").value; settings.commRemote = $("commRemote").value; settings.vquipFee = $("vquipFee").value; settings.taxPct = $("taxPct").value;
     settings.comm = [...document.querySelectorAll(".comm")].map((r) => ({ name: r.querySelector(".cn").value, amt: r.querySelector(".ca").value }));
   }
   const list = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -158,8 +158,13 @@
     const no = list(settings.commNo), remote = list(settings.commRemote);
     const fee = parseFloat(settings.vquipFee) || 0;             // vQuip fee per boat, before tax
     const taxF = 1 + (parseFloat(settings.taxPct) || 0) / 100;   // Peek prices = pre-tax x taxF
-    const capFee = parseFloat(settings.captainFee);              // captain fee, before tax
-    const capPerHour = settings.captainUnit !== "booking";
+    // Captain fee per captain: Duffy $80 up to 2 hours + $40 each extra hour; Pontoon $100 up to 3 hours + $50 each extra hour.
+    const capRate = (product, hrs) => {
+      const extra = (incl) => Math.max(0, Math.ceil(hrs - incl - 1e-6));
+      if (/pontoon/i.test(product || "")) return 100 + 50 * extra(3);
+      if (/duffy|electric/i.test(product || "")) return 80 + 40 * extra(2);
+      return NaN;
+    };
     const rows = [], flags = [], by = {};
     for (const b of bookings || []) {
       const tag = parseTag(b.reseller);
@@ -175,8 +180,9 @@
       const vq = /water rental/i.test(b.product || "") ? 0 : r2(fee * boats);
       const nCap = b.captains ? Math.max(1, b.captains.length) : 0;
       const hrs = (b.duration || 0) / 60;
-      const capMissing = nCap > 0 && isNaN(capFee);
-      const cap = nCap > 0 && !isNaN(capFee) ? r2(capFee * nCap * (capPerHour ? hrs : 1)) : 0;
+      const capEach = nCap > 0 ? capRate(b.product, hrs) : 0;
+      const capMissing = nCap > 0 && isNaN(capEach);
+      const cap = nCap > 0 && !capMissing ? r2(capEach * nCap) : 0;
       const base = Math.max(0, r2(preTax - vq - cap));
       const check = [known ? `Confirmed extra: ${known.why}${known.amt && !commExcl.has(b.id) ? ` (${money(known.amt)} excluded automatically)` : ""}` : "", noteHit(b.notes)].filter(Boolean).join(" · ");
       let auto, how;
@@ -207,7 +213,7 @@
         }
       }
       if (b.source === "website" && tag && !b.no_show && !commMode.has(b.id)) flags.push(`${b.id} (trip ${fmtDate(b.date)}) was booked on the website but tagged ${tag.raw}. Not counted; set a rate in Commissions if it should be.`);
-      if (capMissing && !b.no_show) flags.push(`${b.id} (${payee}, trip ${fmtDate(b.date)}) is captained (${b.captains.join(", ") || "captain product"}), but no captain fee is set in Advanced settings, so the captain fee is still in the sales amount.`);
+      if (capMissing && !b.no_show) flags.push(`${b.id} (${payee}, trip ${fmtDate(b.date)}) is captained (${b.captains.join(", ") || "captain product"}), but the product isn't a Duffy or Pontoon, so no captain fee was taken out. Type the captain fee in Exclude $.`);
       if (auto === "none" && how.startsWith("store credit") && !commMode.has(b.id)) flags.push(`${b.id} (${payee}, trip ${fmtDate(b.date)}) uses store credit, so it's not counted. If new money was added (for example another boat), set its rate and type the store-credit part in Exclude $. Note: "${noteBit(b.notes, CREDIT_RE)}"`);
       if (splitNote && !split && rate) flags.push(`${b.id} (${payee}, trip ${fmtDate(b.date)}) notes mention a split: "${splitNote}". If two sellers share it, pick the second seller in Split with.`);
       if (known && known.verify && !commExcl.has(b.id) && !b.no_show) flags.push(`${b.id} (${payee}, trip ${fmtDate(b.date)}) has confirmed extras that don't earn commission: ${known.why}. Type their total in Exclude $.`);
@@ -395,7 +401,7 @@
     const chk = R.comm.rows.filter((r) => r.check && r.mode !== "none");
     const chkTable = chk.length ? `<h3>Check for add-on time, gift certificates, deposits or extras (${chk.length})</h3><p class="foot">Peek gives one total per booking, so these can't be split out automatically. These bookings have notes that mention them. Extras like hats or other merchandise, pet fees, scavenger hunts, ice and reschedule fees don't earn commission; take them off once per booking unless they were charged per boat. Type the amount that shouldn't earn commission in Exclude $.</p><div class="tablewrap"><table><thead><tr><th class="l">Person</th><th class="l">Trip</th><th class="l">Booking</th><th class="l">Note</th><th>Paid</th><th>Exclude $ (as in Peek, with tax)</th><th>Commission</th></tr></thead><tbody>${chk.map((r) => `<tr><td class="l">${esc(r.payee)}</td><td class="l">${fmtDate(r.date)}</td><td class="l">${esc(r.id)}</td><td class="l muted">${esc(r.check)}</td><td>${money(r.paid)}</td><td><input class="exin" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0.00" aria-label="Amount to exclude for ${esc(r.id)}" data-id="${esc(r.id)}" value="${r.excl ? r.excl.toFixed(2) : ""}"></td><td>${money(r.comm)}</td></tr>`).join("")}</tbody></table></div>` : "";
     const commCard = R.comm.rows.length ? `<div class="card pb"><h2>Commissions</h2><div class="tablewrap"><table><thead><tr><th>Person</th><th>Office #</th><th>Office sales</th><th>3%</th><th>Remote #</th><th>Remote sales</th><th>7%</th><th>Commission</th></tr></thead><tbody>${cByRows}<tr class="total"><td class="l" colspan="7">Total</td><td>${money(commTotal)}</td></tr></tbody></table></div>
-        <p class="foot">Staff-made Peek bookings with a trip date in this period (no commission on cancelled, no-show, Water Rentals or $0 bookings). Sales = amount paid in Peek (minus tips and anything owed), without tax (${esc(settings.taxPct)}%), minus the vQuip fee (${money(parseFloat(settings.vquipFee) || 0)} per boat before tax; none on Water Rentals), minus captain fees (${isNaN(parseFloat(settings.captainFee)) ? "not set yet" : money(parseFloat(settings.captainFee)) + (settings.captainUnit === "booking" ? " per captain per booking" : " per captain per hour")}). The Peek sales-agent tag decides who gets credit and the rate: In-Office = 3%, Remote = 7% (Nicole C. is paid as Tabitha). Bookings without a tag: phone app or ${esc(settings.commRemote)} = 7%, office computer = 3%. Not counted: ${esc(settings.commNo)}; bookings that started online, even if staff change them later; store-credit rebookings; and amounts in Exclude $ (add-on time, gift certificates, deposits, merchandise such as hats, pet fees, scavenger hunts, ice and reschedule fees, once per booking unless charged per boat). Discounts apply only to the boat rental: the vQuip fee, captain fee and other fees are taken off at full price, so commission is on the discounted rental only. A Groupon customer who pays for a new booking counts on the money paid. Two sellers on one booking split the commission 50/50.</p>
+        <p class="foot">Staff-made Peek bookings with a trip date in this period (no commission on cancelled, no-show, Water Rentals or $0 bookings). Sales = amount paid in Peek (minus tips and anything owed), without tax (${esc(settings.taxPct)}%), minus the vQuip fee (${money(parseFloat(settings.vquipFee) || 0)} per boat before tax; none on Water Rentals), minus captain fees (Duffy $80 up to 2 hours + $40 each extra hour; Pontoon $100 up to 3 hours + $50 each extra hour, per captain). The Peek sales-agent tag decides who gets credit and the rate: In-Office = 3%, Remote = 7% (Nicole C. is paid as Tabitha). Bookings without a tag: phone app or ${esc(settings.commRemote)} = 7%, office computer = 3%. Not counted: ${esc(settings.commNo)}; bookings that started online, even if staff change them later; store-credit rebookings; and amounts in Exclude $ (add-on time, gift certificates, deposits, merchandise such as hats, pet fees, scavenger hunts, ice and reschedule fees, once per booking unless charged per boat). Discounts apply only to the boat rental: the vQuip fee, captain fee and other fees are taken off at full price, so commission is on the discounted rental only. A Groupon customer who pays for a new booking counts on the money paid. Two sellers on one booking split the commission 50/50.</p>
         ${chkTable}
         <details><summary>Commission bookings (${R.comm.rows.length})</summary><div class="tablewrap"><table><thead><tr><th class="l">Rate</th><th class="l">Person</th><th class="l">Trip</th><th class="l">Booking</th><th class="l">Customer</th><th class="l">Booked</th><th class="l">How</th><th>Boats</th><th>Exclude $</th><th>Sales</th><th class="l">Split with</th><th>Commission</th></tr></thead><tbody>${cRows}</tbody></table></div>
         <p class="foot">Change a booking's rate with its menu. If two sellers worked a booking (for example one booked it and another added a boat), pick the second seller in Split with and each gets half. Changes are saved on this device.</p></details></div>` : "";
@@ -467,9 +473,9 @@
   }
   function initSettings() {
     $("office").value = settings.office; $("fallback").value = settings.fallback; $("five").value = settings.five; $("dockRoles").value = settings.dockRoles;
-    $("commNo").value = settings.commNo; $("commRemote").value = settings.commRemote; $("vquipFee").value = settings.vquipFee; $("taxPct").value = settings.taxPct; $("captainFee").value = settings.captainFee; $("captainUnit").value = settings.captainUnit;
+    $("commNo").value = settings.commNo; $("commRemote").value = settings.commRemote; $("vquipFee").value = settings.vquipFee; $("taxPct").value = settings.taxPct;
     $("commRows").innerHTML = ""; settings.comm.forEach(commRow);
-    ["office", "fallback", "five", "dockRoles", "commNo", "commRemote", "vquipFee", "taxPct", "captainFee", "captainUnit"].forEach((id) => $(id).addEventListener("change", save));
+    ["office", "fallback", "five", "dockRoles", "commNo", "commRemote", "vquipFee", "taxPct"].forEach((id) => $(id).addEventListener("change", save));
     $("addComm").onclick = () => commRow({ name: "", amt: "" });
 
   }
