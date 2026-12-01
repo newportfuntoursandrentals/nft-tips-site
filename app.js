@@ -125,7 +125,7 @@
     "B-68VJG68": { amt: 25, why: "pet fee" },
     "B-68VV5AD": { amt: 10, why: "ice ($10 total, not per boat)" },
     "B-9GP7E3E": { amt: 5, why: "scavenger hunt" },
-    "B-AY5KEM8": { amt: 0, why: "scavenger hunt + online reschedule fee (amounts not confirmed yet)", verify: true },
+    "B-AY5KEM8": { amt: 15, why: "scavenger hunt $5 + online reschedule fee $10 (assumed from standard prices; change Exclude $ if different)" },
   };
   const saveExcl = () => { try { window["local" + "Storage"].setItem(EXCL_KEY, JSON.stringify(Object.fromEntries(commExcl))); } catch {} };
   // Notes that suggest part of the value is add-on time, a gift certificate or a deposit (Peek only gives one total per booking).
