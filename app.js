@@ -118,14 +118,14 @@
   const commMode = (() => { try { return new Map(Object.entries(JSON.parse(window["local" + "Storage"].getItem(COMM_KEY) || "{}"))); } catch { return new Map(); } })();
   const EXCL_KEY = "nftTipsCommExcl";
   const commExcl = (() => { try { return new Map(Object.entries(JSON.parse(window["local" + "Storage"].getItem(EXCL_KEY) || "{}"))); } catch { return new Map(); } })();
-  // Confirmed non-rental extras (Peek amounts, with tax). Built in so they apply on every device; a typed Exclude $ overrides.
+  // Confirmed non-rental extras (Peek line prices, before tax; tax is added when they're taken off). Built in so they apply on every device; a typed Exclude $ overrides.
   // Extras come off once per booking unless the charge is per boat.
   const KNOWN_EXCL = {
     "B-5DN54GW": { amt: 30, why: "premium hats" },
     "B-68VJG68": { amt: 25, why: "pet fee" },
     "B-68VV5AD": { amt: 10, why: "ice ($10 total, not per boat)" },
     "B-9GP7E3E": { amt: 5, why: "scavenger hunt" },
-    "B-AY5KEM8": { amt: 15, why: "scavenger hunt $5 + online reschedule fee $10 (assumed from standard prices; change Exclude $ if different)" },
+    "B-AY5KEM8": { amt: 10, why: "scavenger hunt $5 + online self-reschedule fee $5" },
   };
   const saveExcl = () => { try { window["local" + "Storage"].setItem(EXCL_KEY, JSON.stringify(Object.fromEntries(commExcl))); } catch {} };
   // Notes that suggest part of the value is add-on time, a gift certificate or a deposit (Peek only gives one total per booking).
@@ -174,7 +174,7 @@
       // Sales = (amount paid - tips - typed exclusions) without tax, minus vQuip fee per boat, minus captain fee.
       const paid = r2(b.value - (b.tip || 0) - Math.max(0, b.balance || 0));
       const known = KNOWN_EXCL[b.id];
-      const excl = Math.max(0, parseFloat(commExcl.has(b.id) ? commExcl.get(b.id) : known ? known.amt : 0) || 0);
+      const excl = Math.max(0, parseFloat(commExcl.has(b.id) ? commExcl.get(b.id) : known ? r2(known.amt * taxF) : 0) || 0);
       const preTax = r2((paid - excl) / taxF);
       const tax = r2(paid - excl - preTax);
       const vq = /water rental/i.test(b.product || "") ? 0 : r2(fee * boats);
